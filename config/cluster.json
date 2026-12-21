@@ -504,9 +504,9 @@
         "SPARKNET_ROCE_ALLGATHER_MAX_BYTES": "4194304",
         "SPARKNET_ROCE_ALLREDUCE_DISPATCH_MAX_BYTES": "4194304",
         "SPARKNET_ROCE_MAX_COLLECTIVE_BYTES": "16777216",
-        "VLLM_DISABLE_PYNCCL": "1",
+        "VLLM_DISABLE_PYNCCL": "0",
         "VLLM_USE_BREAKABLE_CUDAGRAPH": "0",
-        "SPARKNET_ROCE_DIRECT_MESH_MB": "416"
+        "SPARKNET_ROCE_DIRECT_MESH_MB": "0"
       },
       "host": {
         "display_carveout_weights": true

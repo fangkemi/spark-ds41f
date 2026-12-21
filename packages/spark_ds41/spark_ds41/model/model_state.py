@@ -717,6 +717,15 @@ class DeepseekV41ModelState(DefaultModelState):
                 torch.cuda.current_stream(getattr(self, "device", None)).synchronize()
             return inputs_embeds
 
+    def sync_lite_requests_device(self) -> None:
+        """Flush pending lite-request flags to the UVA buffer."""
+        lite_requests = getattr(self, "lite_requests", None)
+        if lite_requests is not None and getattr(
+            self, "_lite_requests_dirty", False
+        ):
+            lite_requests.copy_to_uva()
+            self._lite_requests_dirty = False
+
     def prepare_inputs(
         self, input_batch: InputBatch, req_states: RequestState
     ) -> dict[str, torch.Tensor | None]:
@@ -848,11 +857,7 @@ class DeepseekV41ModelState(DefaultModelState):
                 if dirty_len > 0:
                     self.steering.rows[:dirty_len].zero_()
                     self._steering_rows_dirty_len = 0
-        if getattr(self, "lite_requests", None) is not None and getattr(
-            self, "_lite_requests_dirty", False
-        ):
-            self.lite_requests.copy_to_uva()
-            self._lite_requests_dirty = False
+        self.sync_lite_requests_device()
         if getattr(self, "lite_moe", None) is not None:
             num_reqs = input_batch.num_reqs
             num_tokens_padded = input_batch.num_tokens_after_padding

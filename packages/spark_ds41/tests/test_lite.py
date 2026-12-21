@@ -1164,6 +1164,7 @@ class LiteKernelReferenceAndIsolationTest(unittest.TestCase):
 
         if not HAS_VLLM:
             return
+        from spark_ds41.model.model_state import DeepseekV41ModelState
         from spark_ds41.runner.mixin import SparkModelRunnerMixin
         from spark_ds41.spec_decode.dspark import DSparkSpeculator
 
@@ -1255,14 +1256,14 @@ class LiteKernelReferenceAndIsolationTest(unittest.TestCase):
                 shard_indices=SimpleNamespace(org_vocab_start_index=0, num_org_elements=32)
             )
             verify_runner._language_model = lambda: SimpleNamespace(lm_head=fake_head)
-            verify_runner.model_state = SimpleNamespace(
-                _lite_cfg=lite.get_lite_config(),
-                lite_requests=SimpleNamespace(
-                    np=np.array([1, 1], dtype=np.int32),
-                    gpu=torch.tensor([1, 1], dtype=torch.int32),
-                ),
-                sync_lite_requests_device=lambda: None,
+            verify_model_state = object.__new__(DeepseekV41ModelState)
+            verify_model_state._lite_cfg = lite.get_lite_config()
+            verify_model_state.lite_requests = SimpleNamespace(
+                np=np.array([1, 1], dtype=np.int32),
+                gpu=torch.tensor([1, 1], dtype=torch.int32),
             )
+            verify_model_state._lite_requests_dirty = False
+            verify_runner.model_state = verify_model_state
             for idx_arr, n_reqs in (
                 (np.array([0], dtype=np.int32), 1),
                 (np.array([0, 1], dtype=np.int32), 2),
@@ -1401,6 +1402,21 @@ class LiteVllmSeamTest(unittest.TestCase):
         srv.serves_steered_model = serves_steered
         srv.default_sampling_params = {"temperature": 1.0, "top_p": 1.0}
         return srv
+
+    def test_model_state_sync_lite_requests_device(self) -> None:
+        from spark_ds41.model.model_state import DeepseekV41ModelState
+
+        state = object.__new__(DeepseekV41ModelState)
+        copies: list[bool] = []
+        state.lite_requests = SimpleNamespace(
+            copy_to_uva=lambda: copies.append(True)
+        )
+        state._lite_requests_dirty = True
+        state.sync_lite_requests_device()
+        self.assertEqual(copies, [True])
+        self.assertFalse(state._lite_requests_dirty)
+        state.sync_lite_requests_device()
+        self.assertEqual(copies, [True])
 
     def test_base_serving_marks_lite_strips_spoof_and_preserves_stock(self) -> None:
         srv = self._server(True)

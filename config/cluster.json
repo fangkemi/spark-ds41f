@@ -54,6 +54,11 @@
         "{checkout}/cache",
         "/cache",
         "rw"
+      ],
+      [
+        "{checkout}/packages/spark_ds41/spark_ds41/model/model_state.py",
+        "/usr/local/lib/python3.14/dist-packages/spark_ds41/model/model_state.py",
+        "ro"
       ]
     ]
   },

@@ -175,6 +175,23 @@ def test_pre_matches_reference(mhc, tokens):
     assert actual[0] is residual
 
 
+def test_fused_norm_barrier_passes_uint32_boundary(mhc):
+    """The persistent barrier keeps counting past the former uint32 wrap point."""
+    residual, fn, scale, base, weight, incoming = _inputs(1, seed=1200)
+    splits = HIDDEN // BLOCK_H
+    start = 0xFFFFFFF0
+    epoch = start // splits
+    ctrl = mhc_module._fused_norm_ctrl(residual.device)
+    assert ctrl.dtype == torch.int64 and ctrl.shape == (2,)
+    ctrl[0] = start
+    ctrl[1] = epoch
+    with mhc_module.async_sinkhorn(True):
+        actual = mhc.pre(residual, fn, scale, base, weight, incoming)
+    torch.cuda.synchronize()
+    _check(actual, _reference(residual, fn, scale, base, incoming, weight), 1)
+    assert ctrl.tolist() == [start + splits, epoch + 1]
+
+
 @pytest.mark.parametrize("tokens", [1, 9, 64])
 def test_post_pre_matches_reference(mhc, tokens):
     residual, fn, scale, base, weight, incoming = _inputs(tokens, seed=100 + tokens)

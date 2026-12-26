@@ -180,22 +180,25 @@ _MHC_FUSED_NORM_HEADER = r"""
 #include <stdint.h>
 
 __device__ __forceinline__ void tl_mhc_grid_barrier_seq(
-    uint32_t* __restrict__ ctrl, uint32_t expected) {
+    int64_t* __restrict__ ctrl_raw, uint32_t expected) {
+  unsigned long long* ctrl =
+      reinterpret_cast<unsigned long long*>(ctrl_raw);
+  const unsigned long long expected64 = expected;
   __syncthreads();
   if (threadIdx.x == 0) {
     __threadfence();
-    uint32_t gen = atomicAdd(&ctrl[0], 1u);
-    uint32_t cur_epoch = gen / expected;
-    uint32_t next_epoch = cur_epoch + 1u;
-    if ((gen % expected) + 1u == expected) {
-      asm volatile("st.release.gpu.global.u32 [%0], %1;"
-                   :: "l"(&ctrl[1]), "r"(next_epoch) : "memory");
+    unsigned long long gen = atomicAdd(&ctrl[0], 1ULL);
+    unsigned long long cur_epoch = gen / expected64;
+    unsigned long long next_epoch = cur_epoch + 1ULL;
+    if ((gen % expected64) + 1ULL == expected64) {
+      asm volatile("st.release.gpu.global.u64 [%0], %1;"
+                   :: "l"(&ctrl[1]), "l"(next_epoch) : "memory");
     } else {
-      uint32_t v;
+      unsigned long long v;
       do {
-        asm volatile("ld.acquire.gpu.global.u32 %0, [%1];"
-                     : "=r"(v) : "l"(&ctrl[1]) : "memory");
-      } while (static_cast<int32_t>(v - next_epoch) < 0);
+        asm volatile("ld.acquire.gpu.global.u64 %0, [%1];"
+                     : "=l"(v) : "l"(&ctrl[1]) : "memory");
+      } while (static_cast<int64_t>(v - next_epoch) < 0);
     }
     __threadfence();
   }
@@ -1621,7 +1624,7 @@ def project_streams_fused_norm(
             y: T.Tensor((M, H), T.bfloat16),
             yq: T.Tensor((Mq, H), T.float8_e4m3fn),
             ysf: T.Tensor((Mq, sf_width), T.uint8),
-            ctrl: T.Tensor((2,), T.uint32),
+            ctrl: T.Tensor((2,), T.int64),
         ):
             with T.Kernel(splits, 1, threads=threads) as (sp, _):
                 _fused_body(
@@ -1645,7 +1648,7 @@ def project_streams_fused_norm(
         Q: T.Tensor((splits, M), T.float32),
         yq: T.Tensor((Mq, H), T.float8_e4m3fn),
         ysf: T.Tensor((Mq, sf_width), T.uint8),
-        ctrl: T.Tensor((2,), T.uint32),
+        ctrl: T.Tensor((2,), T.int64),
     ):
         with T.Kernel(splits, 1, threads=threads) as (sp, _):
             _fused_body(
@@ -2536,7 +2539,7 @@ def project_streams_fused_norm_roce(
             y: T.Tensor((M, H), T.bfloat16),
             yq: T.Tensor((Mq, H), T.float8_e4m3fn),
             ysf: T.Tensor((Mq, sf_width), T.uint8),
-            ctrl: T.Tensor((2,), T.uint32),
+            ctrl: T.Tensor((2,), T.int64),
             counters: T.Tensor((n_counters,), T.int32),
             region_base: T.int64,
             recv_off: T.int32,
@@ -2595,7 +2598,7 @@ def project_streams_fused_norm_roce(
         Q: T.Tensor((splits, M), T.float32),
         yq: T.Tensor((Mq, H), T.float8_e4m3fn),
         ysf: T.Tensor((Mq, sf_width), T.uint8),
-        ctrl: T.Tensor((2,), T.uint32),
+        ctrl: T.Tensor((2,), T.int64),
         counters: T.Tensor((n_counters,), T.int32),
         region_base: T.int64,
         recv_off: T.int32,
@@ -3770,7 +3773,7 @@ def _fused_norm_ctrl(device: torch.device) -> torch.Tensor:
             raise RuntimeError(
                 "mHC fused-norm barrier control buffer must be pre-allocated before capture"
             )
-        ctrl = torch.zeros((2,), dtype=torch.uint32, device=dev)
+        ctrl = torch.zeros((2,), dtype=torch.int64, device=dev)
         _FUSED_NORM_CTRL[dev] = ctrl
     return ctrl
 
